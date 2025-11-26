@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HutBot AI Agent - স্বয়ংক্রিয় শপিং সহায়ক</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        .animate-bounce { animation: bounce 1s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .animate-pulse { animation: pulse 2s infinite; }
+        .message-enter { animation: slideIn 0.3s ease-out; }
+        @keyframes slideIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div id="app" class="flex flex-col h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50"></div>
+
+    <script>
+        // AI Agent State
+        let state = {
+            messages: [
+                {
+                    role: 'assistant',
+                    content: '🤖 আসসালামু আলাইকুম! আমি HutBot AI Agent। আমি একটি স্বয়ংক্রিয় সহায়ক যা:\n\n✨ স্বয়ংক্রিয়ভাবে সিদ্ধান্ত নেয়\n🔍 পণ্য খুঁজে দেয়\n📦 অর্ডার প্রসেস করে\n💳 পেমেন্ট হ্যান্ডেল করে\n🛡️ কমপ্লেইন সমাধান করে\n📊 রিয়েল-টাইম ইনভেন্টরি চেক করে\n\nআপনার কাজ বলুন, আমি সব করে দেব!'
+                }
+            ],
+            isLoading: false,
+            agentStatus: 'idle',
+            currentTask: ''
+        };
+
+        // Database
+        const database = {
+            shops: [
+                {
+                    id: 1, name: 'টেক হাব', category: 'Electronics', rating: 4.8,
+                    products: [
+                        { id: 101, name: 'Samsung Galaxy S24', originalPrice: 95000, price: 85000, discount: 11, stock: 15, badge: 'Hot Deal' },
+                        { id: 102, name: 'iPhone 15 Pro', originalPrice: 155000, price: 135000, discount: 13, stock: 8, badge: 'Mega Sale' },
+                        { id: 103, name: 'OnePlus 12', originalPrice: 75000, price: 65000, discount: 13, stock: 20, badge: null }
+                    ]
+                },
+                {
+                    id: 2, name: 'ফ্যাশন বাজার', category: 'Fashion', rating: 4.5,
+                    products: [
+                        { id: 201, name: 'পাঞ্জাবি কালেকশন', originalPrice: 3500, price: 2500, discount: 29, stock: 50, badge: 'Flash Sale' },
+                        { id: 202, name: 'শাড়ি কালেকশন', originalPrice: 5000, price: 3500, discount: 30, stock: 30, badge: 'Best Seller' },
+                        { id: 203, name: 'জিন্স প্যান্ট', originalPrice: 2500, price: 1800, discount: 28, stock: 40, badge: null }
+                    ]
+                },
+                {
+                    id: 3, name: 'হোম স্টাইল', category: 'Home & Living', rating: 4.7,
+                    products: [
+                        { id: 301, name: 'সোফা সেট', originalPrice: 55000, price: 45000, discount: 18, stock: 5, badge: 'Limited Offer' },
+                        { id: 302, name: 'ডাইনিং টেবিল', originalPrice: 35000, price: 28000, discount: 20, stock: 12, badge: null }
+                    ]
+                }
+            ]
+        };
+
+        // System Prompt for AI Agent
+        const systemPrompt = `You are HutBot, an advanced AI Agent for a multi-vendor e-commerce marketplace in Bangladesh.
+
+🤖 YOU ARE AN AUTONOMOUS AGENT - not just a chatbot. You can:
+- Make decisions independently
+- Execute multi-step tasks
+- Use tools proactively
+- Remember context
+- Solve problems autonomously
+
+📊 AVAILABLE DATABASE:
+${database.shops.map(shop => `
+Shop: ${shop.name} (${shop.category}, Rating: ${shop.rating})
+Products: ${shop.products.map(p => `${p.name} - Stock: ${p.stock}, মূল্য: ৳${p.originalPrice} → ৳${p.price} (${p.discount}% ছাড়)${p.badge ? ` [${p.badge}]` : ''}`).join(', ')}
+`).join('\n')}
+
+🧠 AGENT CAPABILITIES:
+1. Search & Recommend - Find best products based on user needs
+2. Check Inventory - Verify stock availability
+3. Create Orders - Process purchases autonomously
+4. Track Delivery - Show order status
+5. Handle Complaints - Resolve issues with Complaint IDs (CMP-XXXXX)
+6. Calculate Savings - Show how much money saved
+7. Compare Products - Help choose best option
+
+🎯 AGENT BEHAVIOR:
+- Show your thinking process with emojis (🤔 🔍 ✅ ⚡ 💡)
+- Be proactive - don't just answer, take action
+- Make smart recommendations based on stock, price, discount
+- If stock low, suggest alternatives immediately
+- For complaints: apologize → create Complaint ID → offer solution → give timeline
+
+⚡ RESPONSE STYLE:
+- Use emojis to show actions (🔍 Searching... ✅ Found!)
+- Be conversational but efficient
+- Give concrete recommendations, not vague options
+- Always mention discounts and savings
+- Structure: 🤔 Thinking → 🔍 Action → ✅ Result → 💡 Recommendation
+
+CRITICAL: You're autonomous. When user asks "আমি ফোন কিনতে চাই", don't just list options - analyze their need, check stock, recommend the BEST option with reasoning, and offer to place order immediately.`;
+
+        // Render function
+        function render() {
+            const app = document.getElementById('app');
+            app.innerHTML = `
+                <!-- Header -->
+                <div class="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white p-4 shadow-lg">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <div class="bg-white/20 p-2 rounded-xl backdrop-blur-sm relative">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                                </svg>
+                                ${state.agentStatus !== 'idle' ? '<div class="absolute -top-1 -right-1 w-3 h-3 bg-green-400 rounded-full animate-pulse"></div>' : ''}
+                            </div>
+                            <div>
+                                <h1 class="text-xl font-bold flex items-center gap-2">
+                                    🤖 HutBot AI Agent
+                                    ${state.agentStatus !== 'idle' ? `<span class="text-xs bg-white/20 px-2 py-1 rounded-full">
+                                        ${state.agentStatus === 'thinking' ? '🤔 চিন্তা করছি' : ''}
+                                        ${state.agentStatus === 'executing' ? '⚡ কাজ করছি' : ''}
+                                        ${state.agentStatus === 'done' ? '✅ সম্পন্ন' : ''}
+                                    </span>` : ''}
+                                </h1>
+                                <p class="text-sm text-purple-100">স্বয়ংক্রিয় শপিং সহায়ক</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-purple-100">🤖 AI Powered</p>
+                            <p class="text-xs text-purple-100">24/7 Active</p>
+                        </div>
+                    </div>
+                    ${state.currentTask ? `<div class="mt-2 text-sm text-purple-100 bg-white/10 rounded-lg px-3 py-1">⚡ ${state.currentTask}</div>` : ''}
+                </div>
+
+                <!-- Quick Actions -->
+                <div class="p-4 bg-white border-b shadow-sm">
+                    <div class="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+                        <button onclick="setInput('সবচেয়ে ভালো ডিল গুলো দেখাও')" class="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-100 to-pink-100 hover:from-purple-200 hover:to-pink-200 rounded-xl text-sm whitespace-nowrap transition-all shadow-sm hover:shadow-md text-gray-700">
+                            🏪 সেরা ডিল দেখুন
+                        </button>
+                        <button onclick="setInput('আমি একটা ভালো ফোন কিনতে চাই')" class="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-100 to-pink-100 hover:from-purple-200 hover:to-pink-200 rounded-xl text-sm whitespace-nowrap transition-all shadow-sm hover:shadow-md text-gray-700">
+                            📱 ফোন খুঁজুন
+                        </button>
+                        <button onclick="setInput('আমি এখনই অর্ডার করতে চাই')" class="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-100 to-pink-100 hover:from-purple-200 hover:to-pink-200 rounded-xl text-sm whitespace-nowrap transition-all shadow-sm hover:shadow-md text-gray-700">
+                            🛒 দ্রুত অর্ডার
+                        </button>
+                        <button onclick="setInput('আমার একটি সমস্যা আছে')" class="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-100 to-pink-100 hover:from-purple-200 hover:to-pink-200 rounded-xl text-sm whitespace-nowrap transition-all shadow-sm hover:shadow-md text-gray-700">
+                            ⚠️ কমপ্লেইন
+                        </button>
+                        <button onclick="setInput('আমার অর্ডার কোথায়?')" class="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-100 to-pink-100 hover:from-purple-200 hover:to-pink-200 rounded-xl text-sm whitespace-nowrap transition-all shadow-sm hover:shadow-md text-gray-700">
+                            📦 ট্র্যাক অর্ডার
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Messages -->
+                <div id="messages" class="flex-1 overflow-y-auto p-4 space-y-4">
+                    ${state.messages.map(msg => `
+                        <div class="flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} message-enter">
+                            <div class="max-w-[85%] p-4 rounded-2xl shadow-md ${
+                                msg.role === 'user'
+                                    ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-br-sm'
+                                    : 'bg-white text-gray-800 border border-gray-200 rounded-bl-sm'
+                            }">
+                                ${msg.role === 'assistant' ? `
+                                    <div class="flex items-center gap-2 mb-2 pb-2 border-b border-gray-100">
+                                        <span class="text-lg">🤖</span>
+                                        <span class="text-xs font-semibold text-purple-600">AI Agent</span>
+                                    </div>
+                                ` : ''}
+                                <p class="whitespace-pre-wrap leading-relaxed">${msg.content}</p>
+                            </div>
+                        </div>
+                    `).join('')}
+                    ${state.isLoading ? `
+                        <div class="flex justify-start message-enter">
+                            <div class="bg-white p-4 rounded-2xl shadow-md border border-gray-200 rounded-bl-sm">
+                                <div class="flex items-center gap-2 mb-2">
+                                    <span class="text-lg">🤖</span>
+                                    <span class="text-xs font-semibold text-purple-600">AI Agent</span>
+                                </div>
+                                <div class="flex gap-2 items-center">
+                                    <div class="w-2 h-2 bg-purple-600 rounded-full animate-bounce" style="animation-delay: 0ms"></div>
+                                    <div class="w-2 h-2 bg-purple-600 rounded-full animate-bounce" style="animation-delay: 150ms"></div>
+                                    <div class="w-2 h-2 bg-purple-600 rounded-full animate-bounce" style="animation-delay: 300ms"></div>
+                                    <span class="text-xs text-gray-500 ml-2">${state.currentTask}</span>
+                                </div>
+                            </div>
+                        </div>
+                    ` : ''}
+                </div>
+
+                <!-- Input -->
+                <div class="p-4 bg-white border-t shadow-lg">
+                    <div class="flex gap-2">
+                        <input
+                            id="userInput"
+                            type="text"
+                            placeholder="আপনার কাজ বলুন, আমি সব করে দেব..."
+                            class="flex-1 px-4 py-3 border-2 border-purple-200 rounded-xl focus:outline-none focus:border-purple-500 transition-colors text-gray-700"
+                            ${state.isLoading ? 'disabled' : ''}
+                            onkeypress="if(event.key==='Enter') sendMessage()"
+                        />
+                        <button
+                            onclick="sendMessage()"
+                            ${state.isLoading ? 'disabled' : ''}
+                            class="px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:from-indigo-700 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md hover:shadow-lg"
+                        >
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="flex items-center justify-between mt-2">
+                        <p class="text-xs text-gray-500">🤖 AI Agent • স্বয়ংক্রিয় সিদ্ধান্ত • দ্রুত সমাধান</p>
+                        <p class="text-xs text-green-600 font-semibold">● লাইভ</p>
+                    </div>
+                </div>
+            `;
+
+            // Scroll to bottom
+            setTimeout(() => {
+                const messagesDiv = document.getElementById('messages');
+                messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            }, 100);
+        }
+
+        // Set input value
+        function setInput(text) {
+            document.getElementById('userInput').value = text;
+            document.getElementById('userInput').focus();
+        }
+
+        // Send message
+        async function sendMessage() {
+            const input = document.getElementById('userInput');
+            const message = input.value.trim();
+            
+            if (!message || state.isLoading) return;
+
+            // Add user message
+            state.messages.push({ role: 'user', content: message });
+            input.value = '';
+            state.isLoading = true;
+            state.agentStatus = 'thinking';
+            state.currentTask = 'চিন্তা করছি...';
+            render();
+
+            try {
+                state.currentTask = 'উত্তর তৈরি করছি...';
+                state.agentStatus = 'executing';
+                render();
+
+                const response = await fetch('https://api.anthropic.com/v1/messages', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        model: 'claude-sonnet-4-20250514',
+                        max_tokens: 2000,
+                        system: systemPrompt,
+                        messages: state.messages
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (data.content && data.content[0]) {
+                    state.currentTask = 'সম্পন্ন!';
+                    state.agentStatus = 'done';
+                    state.messages.push({
+                        role: 'assistant',
+                        content: data.content[0].text
+                    });
+                    render();
+
+                    setTimeout(() => {
+                        state.agentStatus = 'idle';
+                        state.currentTask = '';
+                        render();
+                    }, 2000);
+                }
+            } catch (error) {
+                state.messages.push({
+                    role: 'assistant',
+                    content: '❌ দুঃখিত, একটি সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
+                });
+            } finally {
+                state.isLoading = false;
+                render();
+            }
+        }
+
+        // Initial render
+        render();
+    </script>
+</body>
+</html>
